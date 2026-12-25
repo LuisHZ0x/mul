@@ -76,6 +76,32 @@ var (
 				Foreground(lipgloss.Color("203")).
 				Background(lipgloss.Color("236")).
 				Padding(0, 1)
+
+	styleSuggestBar = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("250")).
+			Background(lipgloss.Color("235"))
+
+	styleSuggestLabel = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(lipgloss.Color("117")).
+				Background(lipgloss.Color("235")).
+				Padding(0, 1)
+
+	styleSuggestActive = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(lipgloss.Color("232")).
+				Background(lipgloss.Color("215")).
+				Padding(0, 1)
+
+	styleSuggestItem = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("250")).
+				Background(lipgloss.Color("235")).
+				Padding(0, 1)
+
+	styleSuggestHint = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("244")).
+				Background(lipgloss.Color("235")).
+				Padding(0, 1)
 )
 
 func (m Model) renderStatusBar() string {
@@ -107,7 +133,11 @@ func (m Model) renderStatusBar() string {
 		if m.dirty {
 			title += " *"
 		}
-		hints = "ctrl+s save · tab suggest · esc back"
+		if m.hasSuggestions() {
+			hints = "tab insert · ctrl+n/p cycle · ctrl+s save · esc back"
+		} else {
+			hints = "ctrl+s save · / snippets · esc back"
+		}
 	}
 
 	left := badge + styleStatusTitle.Render(title)

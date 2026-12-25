@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"mul/internal/files"
 	"mul/internal/render"
+	"mul/internal/suggest"
 )
 
 // Mode represents the active top-level screen of the TUI state machine.
@@ -23,6 +25,9 @@ type RenderFunc func(content string, width int) (string, error)
 // ReadFunc loads a file from disk.
 type ReadFunc func(path string) (content string, exists bool, err error)
 
+// SaveFunc persists content atomically to disk.
+type SaveFunc func(path string, content string) error
+
 // Config defines the initial state passed into NewModel.
 type Config struct {
 	InitialMode     Mode
@@ -35,6 +40,7 @@ type Config struct {
 	CanReturnToList bool
 	RenderFunc      RenderFunc
 	ReadFunc        ReadFunc
+	SaveFunc        SaveFunc
 }
 
 // Model is the root Bubble Tea model for mul.
@@ -52,8 +58,14 @@ type Model struct {
 	readOnly        bool
 	canReturnToList bool
 	dirty           bool
+	confirmDiscard  bool
 
-	viewport    viewport.Model
+	viewport     viewport.Model
+	editor       textarea.Model
+	suggester    *suggest.Engine
+	suggestions  suggest.Result
+	suggestIndex int
+
 	width       int
 	height      int
 	statusMsg   string
@@ -61,6 +73,7 @@ type Model struct {
 
 	renderFn RenderFunc
 	readFn   ReadFunc
+	saveFn   SaveFunc
 }
 
 // NewModel constructs the root TUI model with sensible defaults.
@@ -73,11 +86,16 @@ func NewModel(cfg Config) Model {
 	if readFn == nil {
 		readFn = files.Read
 	}
+	saveFn := cfg.SaveFunc
+	if saveFn == nil {
+		saveFn = files.Save
+	}
 
 	entries := make([]files.Entry, len(cfg.Entries))
 	copy(entries, cfg.Entries)
 
-	vp := viewport.New(render.DefaultWidth, 20)
+	vp := viewport.New(render.DefaultWidth, defaultViewportHeight)
+	ed := newEditorModel()
 
 	m := Model{
 		mode:            cfg.InitialMode,
@@ -89,8 +107,11 @@ func NewModel(cfg Config) Model {
 		readOnly:        cfg.ReadOnly,
 		canReturnToList: cfg.CanReturnToList,
 		viewport:        vp,
+		editor:          ed,
+		suggester:       suggest.NewEngine(),
 		renderFn:        renderFn,
 		readFn:          readFn,
+		saveFn:          saveFn,
 	}
 
 	if m.mode == ModeRead {
@@ -115,6 +136,16 @@ func (m Model) StatusMessage() string {
 	return m.statusMsg
 }
 
+// Dirty reports whether the editor currently has unsaved changes.
+func (m Model) Dirty() bool {
+	return m.dirty
+}
+
+// EditorValue returns the current raw text inside the integrated editor.
+func (m Model) EditorValue() string {
+	return m.editor.Value()
+}
+
 // Init satisfies tea.Model.
 func (m Model) Init() tea.Cmd {
 	return nil
@@ -127,6 +158,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.resizeViewport()
+		m.resizeEditor()
 		if m.mode == ModeRead {
 			wrapWidth := m.markdownWrapWidth()
 			if wrapWidth != m.renderedWidth {
@@ -148,7 +180,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateList(msg)
 		case ModeRead:
 			return m.updateRead(msg)
+		case ModeEdit:
+			return m.updateEdit(msg)
 		}
+	}
+
+	if m.mode == ModeEdit {
+		var cmd tea.Cmd
+		m.editor, cmd = m.editor.Update(msg)
+		return m, cmd
 	}
 
 	return m, nil
@@ -162,6 +202,8 @@ func (m Model) View() string {
 		body = m.viewList()
 	case ModeRead:
 		body = m.viewRead()
+	case ModeEdit:
+		body = m.viewEdit()
 	}
 	return body + "\n" + m.renderStatusBar()
 }

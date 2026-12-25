@@ -60,8 +60,8 @@ func (m Model) updateRead(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setStatus("Read-only view: editing is disabled", false)
 			return m, nil
 		}
-		m.setStatus("Editor mode will be wired in Phase 4", false)
-		return m, nil
+		cmd := m.enterEditMode()
+		return m, cmd
 
 	case "g", "home":
 		m.viewport.GotoTop()
