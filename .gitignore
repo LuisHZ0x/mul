@@ -1,0 +1,8 @@
+# Compiled binaries
+/mul
+*.exe
+*.test
+
+# Coverage & temporary files
+*.out
+.mul-*.tmp
