@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/glamour"
+
 	"mul/internal/docs"
 )
 
@@ -24,6 +26,34 @@ func TestNormalizeWidth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := normalizeWidth(tt.input); got != tt.want {
 				t.Fatalf("normalizeWidth(%d) = %d, want %d", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveStyle(t *testing.T) {
+	tests := []struct {
+		name         string
+		glamourStyle string
+		colorFGBG    string
+		want         string
+	}{
+		{name: "defaults to dark when unset", want: "dark"},
+		{name: "respects explicit GLAMOUR_STYLE", glamourStyle: "dracula", want: "dracula"},
+		{name: "ignores auto to prevent OSC 11 deadlock", glamourStyle: "auto", want: "dark"},
+		{name: "detects light background from COLORFGBG", colorFGBG: "0;15", want: "light"},
+		{name: "detects dark background from COLORFGBG", colorFGBG: "15;0", want: "dark"},
+		{name: "detects dark gray ANSI 8 as dark", colorFGBG: "15;8", want: "dark"},
+		{name: "handles 3-part COLORFGBG", colorFGBG: "0;default;15", want: "light"},
+		{name: "falls back to dark on malformed COLORFGBG", colorFGBG: "invalid", want: "dark"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GLAMOUR_STYLE", tt.glamourStyle)
+			t.Setenv("COLORFGBG", tt.colorFGBG)
+			if got := ResolveStyle(); got != tt.want {
+				t.Fatalf("ResolveStyle() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -119,4 +149,34 @@ func TestMarkdownWithOptions(t *testing.T) {
 			t.Errorf("rendered mark-doc missing title:\n%s", got)
 		}
 	})
+}
+
+func BenchmarkMarkdownCached(b *testing.B) {
+	guide := docs.MarkdownGuide()
+	// Warm the cache once before timing repeated renders.
+	if _, err := MarkdownWithOptions(guide, Options{Width: 100, Style: "dark"}); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := MarkdownWithOptions(guide, Options{Width: 100, Style: "dark"}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkMarkdownUncached(b *testing.B) {
+	guide := docs.MarkdownGuide()
+	for b.Loop() {
+		tr, err := glamour.NewTermRenderer(
+			glamour.WithStandardStyle("dark"),
+			glamour.WithWordWrap(100),
+		)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := tr.Render(guide); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

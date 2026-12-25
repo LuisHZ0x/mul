@@ -261,3 +261,105 @@ func TestEditAutocompleteCycleAndInsert(t *testing.T) {
 		}
 	})
 }
+
+func TestLineAt(t *testing.T) {
+	tests := []struct {
+		name   string
+		text   string
+		row    int
+		want   string
+		wantOK bool
+	}{
+		{name: "single line row 0", text: "hello", row: 0, want: "hello", wantOK: true},
+		{name: "empty text row 0", text: "", row: 0, want: "", wantOK: true},
+		{name: "middle line", text: "a\nb\nc", row: 1, want: "b", wantOK: true},
+		{name: "last line", text: "a\nb\nc", row: 2, want: "c", wantOK: true},
+		{name: "trailing empty line", text: "a\n", row: 1, want: "", wantOK: true},
+		{name: "negative row", text: "a\nb", row: -1, want: "", wantOK: false},
+		{name: "out of range row", text: "a\nb", row: 3, want: "", wantOK: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := lineAt(tt.text, tt.row)
+			if ok != tt.wantOK || got != tt.want {
+				t.Fatalf("lineAt(%q, %d) = (%q, %v), want (%q, %v)", tt.text, tt.row, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestInitialSizeAvoidsDoubleStartupRender(t *testing.T) {
+	calls := 0
+	m := NewModel(Config{
+		InitialMode:   ModeRead,
+		InitialWidth:  120,
+		InitialHeight: 40,
+		Title:         "README.md",
+		RawContent:    "# Fast startup",
+		RenderFunc: func(content string, _ int) (string, error) {
+			calls++
+			return content, nil
+		},
+	})
+
+	if calls != 1 {
+		t.Fatalf("initial render calls = %d, want 1", calls)
+	}
+
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = next.(Model)
+	if calls != 1 {
+		t.Fatalf("render calls after matching WindowSizeMsg = %d, want 1", calls)
+	}
+}
+
+func TestExitEditWithoutChangesSkipsRerender(t *testing.T) {
+	calls := 0
+	m := NewModel(Config{
+		InitialMode:   ModeRead,
+		InitialWidth:  100,
+		InitialHeight: 30,
+		FilePath:      "/tmp/doc.md",
+		Title:         "doc.md",
+		RawContent:    "# Stable",
+		RenderFunc: func(content string, _ int) (string, error) {
+			calls++
+			return content, nil
+		},
+	})
+
+	next, _ := m.Update(keyRune('e'))
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(Model)
+
+	if m.Mode() != ModeRead {
+		t.Fatalf("mode = %v, want ModeRead", m.Mode())
+	}
+	if calls != 1 {
+		t.Fatalf("render calls after clean edit exit = %d, want 1", calls)
+	}
+}
+
+func BenchmarkEditKeystroke(b *testing.B) {
+	content := strings.Repeat("A markdown line with **bold** and `code`.\n", 200)
+	m := NewModel(Config{
+		InitialMode:   ModeRead,
+		InitialWidth:  100,
+		InitialHeight: 30,
+		FilePath:      "/tmp/large.md",
+		Title:         "large.md",
+		RawContent:    content,
+		RenderFunc:    stubRender,
+	})
+	next, _ := m.Update(keyRune('e'))
+	m = next.(Model)
+
+	key := keyRune('x')
+	b.ResetTimer()
+	for b.Loop() {
+		updated, _ := m.Update(key)
+		m = updated.(Model)
+	}
+}

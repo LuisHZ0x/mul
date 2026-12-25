@@ -31,6 +31,8 @@ type SaveFunc func(path string, content string) error
 // Config defines the initial state passed into NewModel.
 type Config struct {
 	InitialMode     Mode
+	InitialWidth    int
+	InitialHeight   int
 	Dir             string
 	Entries         []files.Entry
 	FilePath        string
@@ -109,13 +111,20 @@ func NewModel(cfg Config) Model {
 		viewport:        vp,
 		editor:          ed,
 		suggester:       suggest.NewEngine(),
+		width:           cfg.InitialWidth,
+		height:          cfg.InitialHeight,
 		renderFn:        renderFn,
 		readFn:          readFn,
 		saveFn:          saveFn,
 	}
 
+	if m.width > 0 || m.height > 0 {
+		m.resizeViewport()
+		m.resizeEditor()
+	}
+
 	if m.mode == ModeRead {
-		m.renderCurrentDocument(render.DefaultWidth)
+		m.renderCurrentDocument(m.markdownWrapWidth())
 	}
 
 	return m

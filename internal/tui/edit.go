@@ -46,7 +46,9 @@ func (m *Model) exitEditMode() {
 	m.confirmDiscard = false
 	m.suggestions = suggest.Result{}
 	m.suggestIndex = 0
-	m.renderCurrentDocument(m.markdownWrapWidth())
+	if wrapWidth := m.markdownWrapWidth(); m.renderedWidth != wrapWidth {
+		m.renderCurrentDocument(wrapWidth)
+	}
 }
 
 func (m Model) hasSuggestions() bool {
@@ -124,22 +126,26 @@ func (m Model) updateEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	hadSuggestions := m.hasSuggestions()
+
 	var cmd tea.Cmd
 	m.editor, cmd = m.editor.Update(msg)
-	m.dirty = m.editor.Value() != m.rawContent
-	m.refreshSuggestions()
-	m.resizeEditor()
+	val := m.editor.Value()
+	m.dirty = val != m.rawContent
+	m.refreshSuggestions(val)
+	if m.hasSuggestions() != hadSuggestions {
+		m.resizeEditor()
+	}
 	return m, cmd
 }
 
-func (m *Model) refreshSuggestions() {
+func (m *Model) refreshSuggestions(content string) {
 	if m.suggester == nil {
 		return
 	}
 
-	lines := strings.Split(m.editor.Value(), "\n")
-	row := m.editor.Line()
-	if row < 0 || row >= len(lines) {
+	line, ok := lineAt(content, m.editor.Line())
+	if !ok {
 		m.suggestions = suggest.Result{}
 		m.suggestIndex = 0
 		return
@@ -147,7 +153,7 @@ func (m *Model) refreshSuggestions() {
 
 	info := m.editor.LineInfo()
 	col := info.StartColumn + info.CharOffset
-	res := m.suggester.Match(lines[row], col)
+	res := m.suggester.Match(line, col)
 
 	if res.Query != m.suggestions.Query || len(res.Items) != len(m.suggestions.Items) {
 		m.suggestIndex = 0
@@ -155,6 +161,24 @@ func (m *Model) refreshSuggestions() {
 		m.suggestIndex = 0
 	}
 	m.suggestions = res
+}
+
+func lineAt(s string, row int) (string, bool) {
+	if row < 0 {
+		return "", false
+	}
+	start := 0
+	for current := 0; current < row; current++ {
+		idx := strings.IndexByte(s[start:], '\n')
+		if idx < 0 {
+			return "", false
+		}
+		start += idx + 1
+	}
+	if end := strings.IndexByte(s[start:], '\n'); end >= 0 {
+		return s[start : start+end], true
+	}
+	return s[start:], true
 }
 
 func (m *Model) acceptSuggestion() {

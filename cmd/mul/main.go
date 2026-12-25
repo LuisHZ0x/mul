@@ -54,6 +54,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if w, h, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 && h > 0 {
+		plan.tuiCfg.InitialWidth = w
+		plan.tuiCfg.InitialHeight = h
+	}
+
 	program := tea.NewProgram(tui.NewModel(plan.tuiCfg), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "mul: %v\n", err)
